@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 *.pyo
 *.pyd
+models/hybrid_cache/
+models/ms-marco-reranker/.cache/

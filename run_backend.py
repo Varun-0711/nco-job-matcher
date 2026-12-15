@@ -3,22 +3,29 @@
 Script to run the FastAPI backend server
 """
 import uvicorn
-import os
+import requests
+from local_config import HOST, API_PORT, API_BASE_URL
 import sys
 
 if __name__ == "__main__":
+    try:
+        if requests.get(API_BASE_URL + "/", timeout=2).json().get("message") == "NCO Job Matching API":
+            print(f"Backend already running at {API_BASE_URL}")
+            sys.exit(0)
+    except (requests.RequestException, AttributeError):
+        pass
+
     print("Starting NCO Job Matching FastAPI Backend...")
-    print("Server will run on: http://localhost:8000")
-    print("API Documentation: http://localhost:8000/docs")
+    print(f"Server will run on: {API_BASE_URL}")
+    print(f"API Documentation: {API_BASE_URL}/docs")
     print("Press Ctrl+C to stop the server")
     print("-" * 50)
 
     try:
         uvicorn.run(
             "backend:app",
-            host="127.0.0.1",
-            port=8000,
-            reload=True,
+            host=HOST,
+            port=API_PORT,
             log_level="info"
         )
     except KeyboardInterrupt:

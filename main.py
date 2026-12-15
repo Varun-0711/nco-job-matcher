@@ -7,7 +7,7 @@ from typing import Dict, List
 import datetime
 
 # Configuration
-API_BASE_URL = "http://localhost:8000"
+from local_config import API_BASE_URL
 
 # Page configuration
 st.set_page_config(
@@ -16,11 +16,6 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
-
-@st.cache_data(ttl=60)
-def call_api_cached(endpoint: str) -> Dict:
-    """Cached version of API call to avoid repeated health checks"""
-    return call_api(endpoint)
 
 def call_api(endpoint: str, method: str = "GET", data: Dict = None) -> Dict:
     """Make API calls to FastAPI backend"""
@@ -60,11 +55,11 @@ def main():
     # Sidebar
     with st.sidebar:
         st.header("🔧 Status")
-        # Use cached health check to speed up reruns
-        if call_api_cached("health"):
+        if call_api("health").get("status") == "healthy":
             st.success("✅ Backend Online")
         else:
             st.error("❌ Backend Offline")
+            st.button("Retry connection")
         
         st.info("Fill all sections carefully before submitting.")
 
@@ -120,8 +115,11 @@ def main():
     col_search, col_results = st.columns([1, 2])
     
     with col_search:
-        job_query = st.text_input("Search Job Title/Description")
-        if st.button("🔍 Search Jobs"):
+        with st.form("occupation_search"):
+            job_query = st.text_input("Search Job Title/Description").strip()
+            search = st.form_submit_button("🔍 Search Jobs")
+        if search:
+            st.session_state.pop('search_matches', None)
             if job_query:
                 with st.spinner("Finding matches..."):
                     results = call_api("search", "POST", {"query": job_query, "language": "en"})

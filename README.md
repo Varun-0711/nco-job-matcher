@@ -13,20 +13,20 @@ This project combines a census data collection interface with a semantic job mat
 
 - Python 3.10 or newer is recommended.
 - Install the Python packages listed in `requirements.txt`.
-- The frontend expects the API at `http://localhost:8000`.
+- The frontend expects the API at `http://127.0.0.1:8100`.
 
 ## Setup and run
 
 From the project directory, create and activate a virtual environment, then install dependencies:
 
 ```bash
-python -m venv .venv
+python -m venv venv
 ```
 
 On Windows PowerShell:
 
 ```powershell
-.venv\Scripts\Activate.ps1
+venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
@@ -40,7 +40,7 @@ python run_backend.py
 python run_frontend.py
 ```
 
-Open the local Streamlit address printed by the frontend command. On Windows, `start_app.bat` is also provided as a convenience launcher.
+Open http://127.0.0.1:8502 after the backend starts. To change ports, set NCO_API_PORT and NCO_UI_PORT before launching both services. On Windows, `start_app.bat` is also provided as a convenience launcher.
 
 ## Project files
 
@@ -69,3 +69,25 @@ The CSV dictionary/type documentation used with this project was created by our 
 - Keep the backend running while using the occupation search in the frontend.
 - Model weights and generated files may not be included in every checkout. Follow any setup instructions in the relevant subdirectory under `models/` if a required model artifact is missing.
 - `walkthrough.md` contains a project walkthrough and evaluation notes.
+
+## Conversational occupation search
+
+Press Enter in the occupation field or click Search Jobs. Hybrid retrieval combines
+MiniLM and TF-IDF scores. The local [MS MARCO cross-encoder](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2)
+scores the 20 best candidates jointly with the query. The final ranking uses 55%
+rescaled cross-encoder score and 45% retrieval score. Scores are for ordering
+candidates and are not calibrated probabilities.
+
+The app uses models/conversation_minilm and models/ms-marco-reranker. Fetch
+Git LFS weights when cloning. For optional retraining, cache
+sentence-transformers/all-MiniLM-L6-v2 locally, then run
+**python train_conversation.py** from the repository root. This regenerates
+data/conversation_train.csv from catalog duties and replaces the conversational
+checkpoint. Restart the backend to load it and rebuild the index.
+
+Run **python evaluate_search.py** to compare the saved previous predictions
+in data/realistic_results.csv with the new retriever and reranker. In
+data/conversation_results.csv a rank of zero means the expected code was
+outside the first five results. These 56 hand-written English examples have
+been used in development. They measure regression performance on familiar
+occupations and do not establish field accuracy.

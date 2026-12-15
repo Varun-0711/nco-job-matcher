@@ -5,8 +5,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from typing import List, Dict, Optional
 import os
-from models.semantic_model import NCOSemanticMatcher
-from utils.txt_parser import NCOTxtParser
+from models.search_index import build_matcher
 import csv
 from datetime import datetime
 
@@ -122,58 +121,8 @@ async def startup_event():
 
     print("Starting NCO Job Matching API...")
 
-    # Initialize semantic matcher
-    semantic_matcher = NCOSemanticMatcher()
-    
-    # Check for fine-tuned model
-    fine_tuned_path = "models/fine_tuned_nco_model"
-    if os.path.exists(fine_tuned_path):
-        semantic_matcher.model_name = fine_tuned_path
-        print(f"Using fine-tuned model from {fine_tuned_path}")
-    
-    # Load data and initialize
-    try:
-        # Try to load cached index first for speed
-        if semantic_matcher.load_index():
-            print("Model loaded from cache (Instant Startup) ⚡")
-        else:
-            print("Cache miss. Loading from CSV File (First Run)...")
-            # Load CSV data
-            csv_path = "data/nco_codes.csv"
-            
-            if not os.path.exists(csv_path):
-                raise FileNotFoundError(f"NCO data CSV file not found at {csv_path}")
-            
-            print(f"Loading NCO data from CSV: {csv_path}")
-            import pandas as pd
-            df = pd.read_csv(csv_path)
-            
-            nco_data = {}
-            for _, row in df.iterrows():
-                code = str(row['nco_code'])
-                nco_data[code] = {
-                    'nco_code': code,
-                    'job_title': str(row['nco_title']),
-                    'description': str(row['nco_description']),
-                    'group_code': code.split('.')[0],
-                    'group_title': ''
-                }
-            
-            if not nco_data:
-                raise ValueError("No NCO data extracted from CSV file.")
-            
-            # Prepare semantic matcher
-            semantic_matcher.prepare_data(nco_data)
-            semantic_matcher.create_embeddings()
-            
-            # Save index for next time
-            semantic_matcher.save_index()
-            print("Index cached for future startups")
-
-        print("API startup completed successfully")
-
-    except Exception as e:
-        print(f"Error during startup: {e}")
+    semantic_matcher = build_matcher()
+    print("Hybrid search ready")
 
 
 @app.get("/")
@@ -272,11 +221,14 @@ async def get_stats():
 
     return {
         "total_jobs": len(semantic_matcher.job_data),
-        "model_name": semantic_matcher.model_name,
+        "model_name": os.path.basename(semantic_matcher.model_name),
+        "model_loaded": semantic_matcher.model is not None,
+        "search_mode": "hybrid + cross-encoder",
         "embeddings_created": semantic_matcher.embeddings is not None
     }
 
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    from local_config import HOST, API_PORT
+    uvicorn.run(app, host=HOST, port=API_PORT)

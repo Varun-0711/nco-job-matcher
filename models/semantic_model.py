@@ -2,6 +2,7 @@
 Semantic search model for NCO job matching using sentence transformers
 """
 import numpy as np
+from sklearn.feature_extraction.text import TfidfVectorizer
 from sentence_transformers import SentenceTransformer
 import faiss
 from typing import List, Tuple, Dict
@@ -89,31 +90,75 @@ class NCOSemanticMatcher:
             print(f"Error creating embeddings: {e}")
             self.embeddings = None
 
+    def prepare_keywords(self):
+        self.vectorizer = TfidfVectorizer(stop_words="english", sublinear_tf=True,
+                                          dtype=np.float32)
+        titles = [job["job_title"] for job in self.job_data]
+        descriptions = [job["description"] for job in self.job_data]
+        self.vectorizer.fit(titles + descriptions)
+        self.keywords = self.vectorizer.transform(descriptions)
+        self.title_terms = self.vectorizer.transform(titles)
+        # Shared character sequences match inflections such as "repair" and "repairing".
+        self.chars = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5),
+                                     min_df=2, sublinear_tf=True, dtype=np.float32)
+        self.fragments = self.chars.fit_transform(descriptions)
+
+    def search_batch(self, queries, top_k=5, semantic_weight=0.45, rerank=True):
+        """Blend normalized encoder and TF-IDF similarities, not probabilities."""
+        if not hasattr(self, "keywords"):
+            self.prepare_keywords()
+        if self.index.ntotal != len(self.job_data):
+            raise ValueError("Index and occupation catalog are out of sync")
+        vectors = self.model.encode(queries, normalize_embeddings=True)
+        # Score the complete small catalog so strong lexical matches can enter the top k.
+        scores, ids = self.index.search(vectors, len(self.job_data))
+        terms = self.vectorizer.transform(queries)
+        titles = (terms @ self.title_terms.T).toarray()
+        words = (terms @ self.keywords.T).toarray()
+        fragments = (self.chars.transform(queries) @ self.fragments.T).toarray()
+        # Short title lookups carry more title evidence than descriptions of duties.
+        title_weight = np.array([0.55 if len(q.split()) <= 4 else 0.05
+                                 for q in queries])[:, None]
+        lexical = title_weight * titles + (1 - title_weight) * (0.5 * words + 0.5 * fragments)
+        batches = []
+        for query, dense, indices, words in zip(queries, scores, ids, lexical):
+            combined = semantic_weight * dense + (1 - semantic_weight) * words[indices]
+            limit = max(20, top_k) if rerank and hasattr(self, "reranker") else top_k
+            order = np.argsort(-combined)[:limit] if query.strip() else []
+            batches.append([
+                dict(self.job_data[indices[i]], similarity_score=float(combined[i]), rank=rank)
+                for rank, i in enumerate(order, 1)
+            ])
+        if rerank and hasattr(self, "reranker"):
+            return self.rerank(queries, batches, top_k)
+        return batches
+
+    def rerank(self, queries, batches, top_k=5):
+        """Score each query and candidate jointly, retaining retrieval evidence."""
+        import torch
+        pairs = [(query, job["job_title"] + ". " + job["description"])
+                 for query, jobs in zip(queries, batches) for job in jobs]
+        if not pairs:
+            return batches
+        logits = self.reranker.predict(pairs, batch_size=16, show_progress_bar=False,
+                                        activation_fn=torch.nn.Identity())
+        scores = iter(np.asarray(logits).reshape(-1))
+        results = []
+        for jobs in batches:
+            ranked = []
+            for job in jobs:
+                # Scale raw relevance logits before combining with cosine similarity.
+                relevance = float(1 / (1 + np.exp(-float(next(scores)) / 4)))
+                score = 0.55 * relevance + 0.45 * job["similarity_score"]
+                ranked.append(dict(job, similarity_score=score))
+            ranked.sort(key=lambda job: job["similarity_score"], reverse=True)
+            results.append([dict(job, rank=i) for i, job in enumerate(ranked[:top_k], 1)])
+        return results
+
     def search_similar_jobs(self, query: str, top_k: int = 5) -> List[Dict]:
-        """Search for similar jobs using semantic similarity"""
-        if not self.model or self.embeddings is None:
+        if self.model is None or self.index is None:
             return self._fallback_search(query, top_k)
-
-        try:
-            # Encode query
-            query_embedding = self.model.encode([query])
-            faiss.normalize_L2(query_embedding)
-
-            # Search similar jobs
-            scores, indices = self.index.search(query_embedding, top_k)
-
-            results = []
-            for i, (score, idx) in enumerate(zip(scores[0], indices[0])):
-                if idx < len(self.job_data):
-                    job = self.job_data[idx].copy()
-                    job['similarity_score'] = float(score)
-                    job['rank'] = i + 1
-                    results.append(job)
-
-            return results
-        except Exception as e:
-            print(f"Error in semantic search: {e}")
-            return self._fallback_search(query, top_k)
+        return self.search_batch([query], top_k)[0]
 
     def _fallback_search(self, query: str, top_k: int = 5) -> List[Dict]:
         """Fallback search using simple text matching"""
