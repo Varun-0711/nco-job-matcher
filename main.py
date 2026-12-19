@@ -12,7 +12,6 @@ from local_config import API_BASE_URL
 # Page configuration
 st.set_page_config(
     page_title="Census Tool & NCO Matcher",
-    page_icon="📋",
     layout="wide",
     initial_sidebar_state="expanded"
 )
@@ -35,7 +34,7 @@ def call_api(endpoint: str, method: str = "GET", data: Dict = None) -> Dict:
             st.error(f"API Error: {response.status_code} - {response.text}")
             return {}
     except requests.exceptions.ConnectionError:
-        st.error("🔌 Cannot connect to FastAPI backend. Please check connection.")
+        st.error("Cannot connect to FastAPI backend. Please check connection.")
         return {}
     except Exception as e:
         st.error(f"Request error: {str(e)}")
@@ -45,20 +44,20 @@ def select_job_callback(code, title):
     """Callback to update session state without manual rerun"""
     st.session_state['selected_nco_code'] = code
     st.session_state['selected_job_title'] = title
-    st.toast(f"✅ Selected: {title}")
+    st.toast(f"Selected: {title}")
 
 def main():
-    st.title("📋 Census Data Collection Tool")
+    st.title("Census Data Collection Tool")
     st.markdown("### Official Census Form with Integrated NCO Job Matcher")
     st.divider()
 
     # Sidebar
     with st.sidebar:
-        st.header("🔧 Status")
+        st.header("Status")
         if call_api("health").get("status") == "healthy":
-            st.success("✅ Backend Online")
+            st.success("Backend Online")
         else:
-            st.error("❌ Backend Offline")
+            st.error("Backend Offline")
             st.button("Retry connection")
         
         st.info("Fill all sections carefully before submitting.")
@@ -109,7 +108,7 @@ def main():
     work_status = st.selectbox("Work status", ["Main worker", "Marginal worker", "Non-worker"])
     
     # --- INTEGRATED JOB MATCHER ---
-    st.subheader("🕵️ Occupation Search (NCO Job Matcher)")
+    st.subheader("Occupation Search (NCO Job Matcher)")
     st.info("Search for the occupation and click 'Select This' to auto-fill the code.")
     
     col_search, col_results = st.columns([1, 2])
@@ -117,7 +116,7 @@ def main():
     with col_search:
         with st.form("occupation_search"):
             job_query = st.text_input("Search Job Title/Description").strip()
-            search = st.form_submit_button("🔍 Search Jobs")
+            search = st.form_submit_button("Search Jobs")
         if search:
             st.session_state.pop('search_matches', None)
             if job_query:
@@ -136,7 +135,7 @@ def main():
                     st.write(match['description'])
                     # Use callback instead of manual rerun
                     st.button(
-                        f"✅ Select This", 
+                        f"Select This", 
                         key=f"sel_{i}",
                         on_click=select_job_callback,
                         args=(match['nco_code'], match['job_title'])
@@ -217,7 +216,7 @@ def main():
 
     # --- FORM SUBMISSION ---
     st.markdown("---")
-    if st.button("📤 SUBMIT CENSUS DATA", type="primary", use_container_width=True):
+    if st.button("SUBMIT CENSUS DATA", type="primary", use_container_width=True):
         # Prepare Data Payload
         payload = {
             "name": name,
@@ -268,7 +267,7 @@ def main():
             result = call_api("submit_census", "POST", payload)
             if result:
                 st.balloons()
-                st.success("✅ Census data submitted successfully! Saved to CSV.")
+                st.success("Census data submitted successfully! Saved to CSV.")
 
 if __name__ == "__main__":
     main()
